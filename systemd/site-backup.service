@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the website
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/site-backup
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true

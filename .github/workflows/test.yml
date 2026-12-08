@@ -1,0 +1,48 @@
+name: Test server setup
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check scripts
+        run: shellcheck scripts/*.sh
+
+      - name: Set up the server twice
+        run: |
+          sudo ./scripts/setup.sh lab.example.com
+          sudo ./scripts/setup.sh lab.example.com
+
+      - name: Check the website
+        run: |
+          get() { curl -sS -H 'Host: lab.example.com' "$@"; }
+          get -f http://127.0.0.1/ | grep 'Linux web server lab'
+          get -I http://127.0.0.1/ | grep -i 'content-security-policy'
+          test "$(get -o /dev/null -w '%{http_code}' http://127.0.0.1/missing)" = 404
+          echo secret | sudo tee /var/www/lab.example.com/.env > /dev/null
+          test "$(get -o /dev/null -w '%{http_code}' http://127.0.0.1/.env)" = 404
+          sudo rm /var/www/lab.example.com/.env
+
+      - name: Check firewall and timer
+        run: |
+          sudo ufw status | tee status.txt
+          grep 'Status: active' status.txt
+          grep '443/tcp' status.txt
+          systemctl is-active site-backup.timer
+
+      - name: Back up, break and restore the website
+        run: |
+          sudo systemctl start site-backup.service
+          latest="$(sudo find /var/backups/site -name 'site-*.tar.gz' | sort | tail -n 1)"
+          echo broken | sudo tee /var/www/lab.example.com/index.html
+          sudo site-restore "$latest"
+          curl -fsS -H 'Host: lab.example.com' http://127.0.0.1/ | grep 'Linux web server lab'
